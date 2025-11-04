@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPU Instruction Cycle Visualization</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;5K;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #1a202c;
+            --component-bg: #2d3748;
+            --component-border: #4a5568;
+            --text-color: #e2e8f0;
+            --label-color: #a0aec0;
+            --accent-color: #4299e1;
+            --highlight-color: #63b3ed;
+            --alu-highlight-color: #f6ad55;
+            --bus-color: #4a5568; /* Darker bus color */
+            --address-bus-color: #2b6cb0; /* Blue for address */
+            --font-sans: 'Inter', sans-serif;
+            --font-mono: 'Roboto Mono', monospace;
+        }
+        body {
+            font-family: var(--font-sans);
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            overflow: hidden;
+        }
+        .page {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            transition: opacity 0.5s ease-in-out;
+        }
+        .page.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        .component {
+            background-color: var(--component-bg);
+            border: 2px solid var(--component-border);
+            border-radius: 0.5rem;
+            padding: 1rem;
+            transition: all 0.3s ease-in-out;
+            position: absolute;
+            z-index: 10; /* Components on top of buses */
+        }
+        .component-label {
+            position: absolute;
+            top: -0.8rem;
+            left: 0.75rem;
+            background-color: var(--bg-color);
+            padding: 0 0.5rem;
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: var(--label-color);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .register-value {
+            font-family: var(--font-mono);
+            font-size: 1.1rem;
+            color: var(--text-color);
+            background-color: #1a202c;
+            padding: 0.25rem 0.75rem;
+            border-radius: 0.25rem;
+            min-width: 55px;
+            text-align: center;
+        }
+        .data-packet { position: absolute; font-family: var(--font-mono); background-color: var(--accent-color); color: white; padding: 0.25rem 0.5rem; border-radius: 0.25rem; z-index: 20; opacity: 0; transition: all 0.8s ease-in-out; font-size: 1rem; }
+        .btn { background-color: var(--accent-color); color: white; padding: 0.75rem 1.5rem; border-radius: 0.5rem; font-weight: 600; transition: all 0.2s ease-in-out; border: none; cursor: pointer; }
+        .btn:hover:not(:disabled) { background-color: #2b6cb0; }
+        .btn:disabled { background-color: #4a5568; cursor: not-allowed; }
+        .btn-secondary { background-color: var(--component-bg); border: 1px solid var(--component-border); }
+        .btn-secondary:hover:not(:disabled) { background-color: #4a5568; }
+        /* Updated styles for the new output display */
+        #output-display {
+            font-family: var(--font-mono);
+            background-color: #1a202c;
+            color: #9ae6b4;
+            padding: 0.5rem;
+            border-radius: 0.25rem;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+        .modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+        }
+        .modal-content {
+            background-color: var(--component-bg);
+            border: 2px solid var(--component-border);
+            border-radius: 0.5rem;
+            padding: 1.5rem 2rem;
+            width: 90%;
+            max-width: 400px;
+            z-index: 60;
+        }
+        .form-input {
+            background-color: #1a202c;
+            border: 2px solid var(--component-border);
+            color: var(--text-color);
+            border-radius: 0.25rem;
+            padding: 0.5rem 0.75rem;
+            width: 100%;
+            font-family: var(--font-mono);
+        }
+        .form-input:focus {
+            outline: none;
+            border-color: var(--accent-color);
+            box-shadow: 0 0 10px rgba(66, 153, 225, 0.5);
+        }
+        .highlight { border-color: var(--highlight-color); box-shadow: 0 0 15px rgba(99, 179, 237, 0.5); }
+        .alu-highlight { border-color: var(--alu-highlight-color); box-shadow: 0 0 15px rgba(246, 173, 85, 0.5); }
+        .reg-label {
+            font-weight: 500;
+        }
+        .simple-label {
+            font-size: 0.75rem;
+            color: #90cdf4; /* Lighter blue for simple label */
+            margin-top: -4px;
+        }
+        /* Style for the new speed selector */
+        .speed-select {
+            background-color: var(--component-bg);
+            border: 2px solid var(--component-border);
+            color: var(--text-color);
+            border-radius: 0.5rem;
+            height: 3rem; /* 48px, same as buttons */
+            font-family: var(--font-sans);
+            font-weight: 600;
+            -webkit-appearance: none;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%23a0aec0' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+            background-position: right 0.5rem center;
+            background-repeat: no-repeat;
+            background-size: 1.5em 1.5em;
+            padding-left: 1rem;
+            padding-right: 2.5rem; /* make space for arrow */
+        }
+        .speed-select:disabled {
+            background-color: #4a5568;
+            cursor: not-allowed;
+            opacity: 0.7;
+        }
+        
+        /* NEW: Bus and Wire Styles */
+        .bus {
+            position: absolute;
+            background-color: var(--bus-color);
+            height: 6px;
+            border-radius: 3px;
+            z-index: 1; /* Below components */
+        }
+        .bus.address-bus {
+            background-color: var(--address-bus-color);
+            height: 4px;
+        }
+        .bus.vertical {
+            width: 6px;
+        }
+        .bus.vertical.address-bus {
+            width: 4px;
+        }
+        
+        .control-line {
+            position: absolute;
+            background-color: var(--label-color);
+            height: 2px;
+            z-index: 1;
+            opacity: 0.6;
+        }
+        .control-line.vertical {
+            width: 2px;
+        }
+
+    </style>
+</head>
+<body class="w-screen h-screen flex flex-col items-center justify-center p-4 lg:p-8">
+
+    <!-- Home Page -->
+    <div id="home-page" class="page flex flex-col items-center justify-center">
+        <div class="text-center">
+            <h1 class="text-5xl font-bold text-gray-200 mb-4">CPU Simulator</h1>
+            <p class="text-xl text-gray-400 mb-12">Select a program to run on the CPU.</p>
+        </div>
+        <!-- UPDATED: Changed lg:grid-cols-4 to lg:grid-cols-3 and max-w-7xl to max-w-6xl -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 w-full max-w-6xl">
+            <!-- Program 1 -->
+            <div class="bg-gray-800/50 p-6 rounded-lg border border-gray-700 flex flex-col">
+                <h2 class="text-2xl font-bold text-blue-300 mb-2">Program 1: Addition</h2>
+                <p class="text-gray-400 mb-4 flex-grow">Adds two numbers together and saves the result.</p>
+                <button id="start-prog1-btn" class="btn w-full mt-4">Run Addition</button>
+            </div>
+            <!-- Program 2 -->
+            <div class="bg-gray-800/50 p-6 rounded-lg border border-gray-700 flex flex-col">
+                <h2 class="text-2xl font-bold text-blue-300 mb-2">Program 2: Subtraction</h2>
+                <p class="text-gray-400 mb-4 flex-grow">Subtracts one number from another and saves the result.</p>
+                <button id="start-prog2-btn" class="btn w-full mt-4">Run Subtraction</button>
+            </div>
+            <!-- Program 3 -->
+            <div class="bg-gray-800/50 p-6 rounded-lg border border-gray-700 flex flex-col">
+                <h2 class="text-2xl font-bold text-blue-300 mb-2">Program 3: Bitwise Logic</h2>
+                <p class="text-gray-400 mb-4 flex-grow">Runs logical AND and OR on two numbers and saves the results.</p>
+                <button id="start-prog3-btn" class="btn w-full mt-4">Run Logic</button>
+            </div>
+            <!-- Program 4 REMOVED -->
+        </div>
+        <div class="mt-16">
+            <button class="btn btn-secondary" disabled>Exit</button>
+        </div>
+        <div class="absolute bottom-4 right-4 text-sm text-gray-500">
+            Built by Akshat Jha (RA2411003010072) | Rohan George Eraly (RA2411003010114) | Siddh Sengupta (RA2411003010107)
+        </div>
+    </div>
+
+    <!-- Simulation Page -->
+    <div id="simulation-page" class="page hidden">
+        <h1 class="text-2xl lg:text-3xl font-bold text-gray-300 absolute top-4 lg:top-8 w-full text-center">CPU Instruction Cycle</h1>
+        <div id="diagram-container" class="relative w-full h-full flex items-center justify-center scale-90 lg:scale-100">
+            
+            <!-- ****** NEW: BUSES AND WIRES ****** -->
+            <!-- Main Data Bus -->
+            <div class="bus" style="left: 25%; width: 50%; top: 65%;"></div>
+            <!-- Main Address Bus -->
+            <div class="bus address-bus" style="left: 25%; width: 50%; top: 35%;"></div>
+            
+            <!-- CPU Connectors -->
+            <div class="bus vertical" style="left: 25%; top: 50%; height: 15%;"></div>
+            <div class="bus vertical address-bus" style="left: 25%; top: 35%; height: 15%;"></div>
+            
+            <!-- ALU Connectors -->
+            <div class="bus vertical" style="left: 50%; top: 65%; height: 12%; transform: translateX(-3px);"></div>
+            
+            <!-- Memory Connectors -->
+            <div class="bus vertical" style="left: 75%; top: 50%; height: 15%;"></div>
+            <div class="bus vertical address-bus" style="left: 75%; top: 35%; height: 15%;"></div>
+            
+            <!-- CU Connectors -->
+            <div class="control-line vertical" style="left: 50%; top: 22%; height: 13%;"></div> <!-- CU to Address -->
+            <div class="control-line" style="left: 25%; top: 22%; width: 25%;"></div> <!-- CU to CPU -->
+            <div class="control-line" style="left: 50%; top: 22%; width: 25%;"></div> <!-- CU to Memory -->
+            <div class="control-line vertical" style="left: 50%; top: 22%; height: 28%;"></div> <!-- CU to ALU -->
+            <!-- ****** END NEW ****** -->
+
+
+            <div id="cpu" class="component flex flex-col gap-3" style="left: 0; top: 50%; transform: translateY(-50%); width: 24%;">
+                <span class="component-label">CPU (Central Processing Unit)</span>
+                
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="reg-label">PC (Program Counter)</span>
+                        <div class="simple-label">(The Step Counter)</div>
+                    </div>
+                    <div id="pc" class="register-value">0x00</div>
+                </div>
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="reg-label">IR (Instruction Register)</span>
+                        <div class="simple-label">(Holds Current Instruction)</div>
+                    </div>
+                    <div id="ir" class="register-value">?</div>
+                </div>
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="reg-label">MAR</span>
+                        <div class="simple-label">(Memory Address Helper)</div>
+                    </div>
+                    <div id="mar" class="register-value">?</div>
+                </div>
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="reg-label">MDR</span>
+                        <div class="simple-label">(Memory Data Helper)</div>
+                    </div>
+                    <div id="mdr" class="register-value">?</div>
+                </div>
+
+                <div class="w-full h-[2px] bg-gray-600 my-1"></div>
+
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="reg-label">Register A</span>
+                        <div class="simple-label">(Data Box A)</div>
+                    </div>
+                    <div id="reg-a" class="register-value">?</div>
+                </div>
+                <div class="flex items-center justify-between">
+                     <div>
+                        <span class="reg-label">Register B</span>
+                        <div class="simple-label">(Data Box B)</div>
+                    </div>
+                    <div id="reg-b" class="register-value">?</div>
+                </div>
+            </div>
+            
+            <div id="cu" class="component" style="left: 50%; top: 10%; transform: translateX(-50%);">
+                <span class="component-label">Control Unit (CU)</span>
+                <div class="p-2 text-center">
+                    <div class="text-lg font-medium">Control Unit</div>
+                    <div class="simple-label">(The Boss)</div>
+                </div>
+            </div>
+            <div id="alu" class="component" style="left: 50%; top: 77%; transform: translateX(-50%);"> <!-- Adjusted top -->
+                <span class="component-label">ALU</span>
+                <div class="p-4 text-center">
+                    <div class="text-xl font-bold">ALU</div>
+                    <div class="simple-label">(The Calculator)</div>
+                </div>
+            </div>
+            
+            <!-- FIXED: Added height: 380px and flex layout -->
+            <div id="memory" class="component" style="right: 18%; top: 50%; transform: translateY(-50%); width: 24%; height: 380px; display: flex; flex-direction: column;">
+                <span class="component-label">Memory</span>
+                <!-- UPDATED: Removed flex-grow, added h-full -->
+                <div id="memory-locations" class="flex flex-col gap-2 h-full"> 
+                    <!-- Header will be injected here by JS -->
+                </div>
+            </div>
+            <!-- UPDATED: Output Pane -->
+            <div id="output-pane" class="component" style="right: -2%; top: 50%; transform: translateY(-50%); width: 18%; height: 380px;">
+                <span class="component-label">Final Output</span>
+                <div id="output-display">
+                    <!-- Results will be dynamically added here -->
+                </div>
+            </div>
+            <div id="packet" class="data-packet"></div>
+        </div>
+        <div class="absolute bottom-4 left-4 right-4 bg-gray-900/50 backdrop-blur-sm p-4 rounded-lg shadow-2xl border border-gray-700 flex flex-col md:flex-row items-center gap-4">
+            <div id="controls" class="flex gap-2 items-center">
+                <button id="run-all-btn" class="btn btn-secondary">Run All</button>
+                <select id="speed-control" class="speed-select">
+                    <option value="1200">Slow</option>
+                    <option value="750" selected>Medium</option>
+                    <option value="300">Fast</option>
+                </select>
+                <button id="next-step-btn" class="btn">Start Cycle</button>
+                <button id="reset-btn" class="btn btn-secondary">Reset</button>
+                <button id="back-home-btn" class="btn btn-secondary hidden">Back to Home</button>
+            </div>
+            <div class="flex-grow bg-gray-800 p-3 rounded-md text-center">
+                <p id="explanation-text" class="text-gray-300 text-sm md:text-base"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Input Modal -->
+    <div id="input-modal" class="page hidden modal-backdrop">
+        <div class="modal-content">
+            <h2 id="modal-title" class="text-2xl font-bold text-blue-300 mb-6">Set Program Values</h2>
+            <div class="space-y-4">
+                <div id="input-a-container">
+                    <label for="input-a" class="block text-sm font-medium text-gray-300 mb-1">First Number (0-255)</label>
+                    <input type="number" id="input-a" class="form-input" min="0" max="255" placeholder="e.g., 25">
+                </div>
+                <div id="input-b-container">
+                    <label for="input-b" class="block text-sm font-medium text-gray-300 mb-1">Second Number (0-255)</label>
+                    <input type="number" id="input-b" class="form-input" min="0" max="255" placeholder="e.g., 10">
+                </div>
+            </div>
+            <div class="flex gap-4 mt-8">
+                <button id="cancel-modal-btn" class="btn btn-secondary w-full">Cancel</button>
+                <button id="start-custom-btn" class="btn w-full">Start Simulation</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const getEl = id => document.getElementById(id);
+
+            // Page elements
+            const homePage = getEl('home-page'), simulationPage = getEl('simulation-page');
+
+            // Modal elements
+            const inputModal = getEl('input-modal');
+            const modalTitle = getEl('modal-title');
+            const inputA = getEl('input-a');
+            const inputB = getEl('input-b');
+            const inputAContainer = getEl('input-a-container');
+            const inputBContainer = getEl('input-b-container');
+            const cancelModalBtn = getEl('cancel-modal-btn');
+            const startCustomBtn = getEl('start-custom-btn');
+
+            // Sim elements
+            const pc = getEl('pc'), mar = getEl('mar'), mdr = getEl('mdr'), ir = getEl('ir'),
+                  regA = getEl('reg-a'), regB = getEl('reg-b'),
+                  memoryLocationsContainer = getEl('memory-locations'),
+                  runAllBtn = getEl('run-all-btn'),
+                  speedControl = getEl('speed-control'), 
+                  nextStepBtn = getEl('next-step-btn'), resetBtn = getEl('reset-btn'), backHomeBtn = getEl('back-home-btn'),
+                  explanationText = getEl('explanation-text'), packet = getEl('packet'),
+                  cuEl = getEl('cu'), aluEl = getEl('alu'), 
+                  outputDisplay = getEl('output-display'); 
+
+            let currentState = 0, pcValue = 0, currentInstruction = null, halted = false, isRunningAll = false;
+            let simulationSpeed = 750;
+            let currentProgramMemory = [];
+            let programToRun = null;
+            let memoryLocations = {};
+            let isPaused = false; // Added for pause/resume
+
+            // Opcodes in Hex
+            const opcodes = { 
+                LOAD_A: 0xB1, ADD_AB: 0x11, AND_AB: 0x21, // REMOVED Unary ops
+                LOAD_B: 0xB2, SUB_AB: 0x12, OR_AB:  0x22,
+                STORE_A:0xC1, HALT:   0xF4,
+            };
+            
+            // Memory addresses are decimal (0, 1, 2...) for easier array access
+            // Data is in Hex
+            const program1Memory = [ // ADD
+                { address: 0, data: opcodes.LOAD_A,  comment: "LOAD A, [0x08]" }, { address: 1, data: 8 }, // Use decimal for addresses
+                { address: 2, data: opcodes.LOAD_B,  comment: "LOAD B, [0x09]" }, { address: 3, data: 9 },
+                { address: 4, data: opcodes.ADD_AB,  comment: "ADD A, B" },
+                { address: 5, data: opcodes.STORE_A, comment: "STORE A, [0x0A]" }, { address: 6, data: 10 },
+                { address: 7, data: opcodes.HALT,    comment: "HALT" },
+                { address: 8, data: 0x19, comment: "Data (25)" },
+                { address: 9, data: 0x0A, comment: "Data (10)" },
+                { address: 10, data: 0x00, comment: "Result loc" }
+            ];
+            const program2Memory = [ // SUB
+                { address: 0, data: opcodes.LOAD_A,  comment: "LOAD A, [0x08]" }, { address: 1, data: 8 },
+                { address: 2, data: opcodes.LOAD_B,  comment: "LOAD B, [0x09]" }, { address: 3, data: 9 },
+                { address: 4, data: opcodes.SUB_AB,  comment: "SUB A, B" },
+                { address: 5, data: opcodes.STORE_A, comment: "STORE A, [0x0A]" }, { address: 6, data: 10 },
+                { address: 7, data: opcodes.HALT,    comment: "HALT" },
+                { address: 8, data: 0x32, comment: "Data (50)" },
+                { address: 9, data: 0x0F, comment: "Data (15)" },
+                { address: 10, data: 0x00, comment: "Result loc" }
+            ];
+             const program3Memory = [ // AND / OR
+                { address: 0, data: opcodes.LOAD_A,  comment: "LOAD A, [0x0D]" }, { address: 1, data: 13 },
+                { address: 2, data: opcodes.LOAD_B,  comment: "LOAD B, [0x0E]" }, { address: 3, data: 14 },
+                { address: 4, data: opcodes.AND_AB,  comment: "AND A, B" },
+                { address: 5, data: opcodes.STORE_A, comment: "STORE A, [0x0F]" }, { address: 6, data: 15 },
+                { address: 7, data: opcodes.LOAD_A,  comment: "LOAD A, [0x0D]" }, { address: 8, data: 13 }, // Reload A
+                { address: 9, data: opcodes.OR_AB,   comment: "OR A, B" },
+                { address: 10, data: opcodes.STORE_A, comment: "STORE A, [0x10]" }, { address: 11, data: 16 },
+                { address: 12, data: opcodes.HALT,    comment: "HALT" },
+                { address: 13, data: 0xAA, comment: "Data 1 (170)" },
+                { address: 14, data: 0x55, comment: "Data 2 (85)" },
+                { address: 15, data: 0x00, comment: "AND Result" },
+                { address: 16, data: 0x00, comment: "OR Result" }
+            ];
+            // REMOVED program4Memory
+            
+            let memory = [];
+
+            // --- Core Functions ---
+            const toHex = (val, pad = 2) => {
+                if (val === '?') return '?';
+                // Convert value to number if it's a hex string (e.g., from a register)
+                let numVal = (typeof val === 'string' && val.startsWith('0x')) ? parseInt(val, 16) : val;
+                return `0x${numVal.toString(16).toUpperCase().padStart(pad, '0')}`;
+            };
+
+            const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+            const highlight = (el, type = 'normal') => {
+                document.querySelectorAll('.highlight, .alu-highlight').forEach(e => e.classList.remove('highlight', 'alu-highlight'));
+                if (el) el.classList.add(type === 'alu' ? 'alu-highlight' : 'highlight');
+            };
+            const updateExplanation = (phase, text) => {
+                explanationText.innerHTML = `<span class="font-bold text-blue-300">${phase}:</span> ${text}`;
+            };
+             async function movePacket(startEl, endEl, value) {
+                let packetSpeed = 800;
+                if (isRunningAll) {
+                    packetSpeed = simulationSpeed / 2; // Use global simulationSpeed
+                    await sleep(packetSpeed);
+                    return;
+                }
+                
+                const startRect = startEl.getBoundingClientRect(), endRect = endEl.getBoundingClientRect(), containerRect = getEl('diagram-container').getBoundingClientRect();
+                packet.textContent = toHex(value);
+                packet.style.opacity = '0';
+                packet.style.transition = 'none';
+                const startX = startRect.left - containerRect.left + startRect.width / 2, startY = startRect.top - containerRect.top + startRect.height / 2;
+                packet.style.left = `${startX}px`; packet.style.top = `${startY}px`;
+                
+                await sleep(50); // Short delay to ensure transition applies
+                packet.style.opacity = '1';
+                packet.style.transition = `all ${packetSpeed}ms ease-in-out`;
+                
+                const endX = endRect.left - containerRect.left + endRect.width / 2, endY = endRect.top - containerRect.top + endRect.height / 2;
+                
+                await sleep(50); // Short delay to ensure transition applies
+                packet.style.left = `${endX}px`; packet.style.top = `${endY}px`;
+                
+                await sleep(packetSpeed); // Wait for animation to finish
+                packet.style.opacity = '0';
+            }
+
+            // --- Page & State Management ---
+            const showPage = (pageId) => {
+                homePage.classList.add('hidden');
+                simulationPage.classList.add('hidden');
+                getEl(pageId).classList.remove('hidden');
+            };
+
+            // MOVED reset() DEFINITION UP
+            const reset = () => {
+                currentState = 0; pcValue = 0; halted = false; isRunningAll = false;
+                isPaused = false; // Reset pause state
+                
+                const currentMemory = memory;
+                memory = JSON.parse(JSON.stringify(currentMemory));
+                
+                memoryLocationsContainer.innerHTML = '';
+
+                // ADDED: Header for the memory block
+                const headerDiv = document.createElement('div');
+                headerDiv.className = 'flex justify-between items-center px-1 pb-1 border-b border-gray-600 flex-shrink-0'; // Added flex-shrink-0
+                headerDiv.innerHTML = `<span class="text-sm font-mono font-bold text-gray-400">Address</span>
+                                     <span class="font-mono font-bold text-gray-400">Instruction/Data</span>
+                                     <span class="text-xs font-bold text-gray-400 w-28 text-right">Comment</span>`;
+                memoryLocationsContainer.appendChild(headerDiv);
+
+                // FIXED: Create and append scroll wrapper
+                const scrollWrapper = document.createElement('div');
+                scrollWrapper.className = 'overflow-y-auto flex-grow'; // This will scroll
+
+                memory.filter(m => m.address !== undefined).forEach(loc => {
+                    const div = document.createElement('div');
+                    div.className = 'flex justify-between items-center bg-gray-900/50 p-1 rounded';
+                    div.id = `mem-${loc.address}`;
+                    div.innerHTML = `<span class="text-sm font-mono text-gray-400">${toHex(loc.address)}</span>
+                                     <span class="font-mono font-bold">${toHex(loc.data)}</span>
+                                     <span class="text-xs text-gray-500 w-28 text-right">${loc.comment || ''}</span>`;
+                    scrollWrapper.appendChild(div); // Add to wrapper
+                });
+                memoryLocationsContainer.appendChild(scrollWrapper); // Add wrapper
+
+                pc.textContent = toHex(pcValue);
+                [mar, mdr, ir, regA, regB].forEach(r => r.textContent = '?');
+                outputDisplay.innerHTML = ''; // UPDATED: Clear new output display
+                highlight(null);
+                updateExplanation('SYSTEM', 'Click "Start Cycle" to begin the simulation.');
+                nextStepBtn.disabled = false;
+                nextStepBtn.classList.remove('hidden');
+                resetBtn.classList.remove('hidden');
+                runAllBtn.classList.remove('hidden');
+                runAllBtn.disabled = false;
+                runAllBtn.textContent = 'Run All'; // Reset button text
+                speedControl.disabled = false; // Re-enable speed control
+                backHomeBtn.classList.add('hidden');
+            };
+
+            const initialize = (programMemory, customValues) => {
+                currentProgramMemory = programMemory;
+                memory = JSON.parse(JSON.stringify(currentProgramMemory));
+
+                if (customValues) {
+                    if (customValues.a !== undefined && memoryLocations.a !== undefined) {
+                        const memLocA = memory.find(m => m.address === memoryLocations.a);
+                        if (memLocA) {
+                             memLocA.data = customValues.a;
+                             memLocA.comment = `User Value A`;
+                        }
+                    }
+                    if (customValues.b !== undefined && memoryLocations.b !== undefined) {
+                        const memLocB = memory.find(m => m.address === memoryLocations.b);
+                        if (memLocB) {
+                            memLocB.data = customValues.b;
+                            memLocB.comment = `User Value B`;
+                        }
+                    }
+                }
+                
+                // Call to reset() is now valid because reset() is defined above
+                reset(); 
+            };
+
+
+            // UPDATED: This function now writes to the Final Output panel
+            const updateOutput = (address, value) => {
+                // Check if this address is one of the designated "Result" locations
+                if (memoryLocations.results.includes(address)) {
+                    
+                    const resultContainer = document.createElement('div');
+                    resultContainer.className = 'my-2 p-2 rounded bg-gray-900/50 w-full';
+                    
+                    const title = document.createElement('span');
+                    title.className = 'block text-sm text-gray-400';
+                    title.textContent = `Result at ${toHex(address)}:`;
+                    
+                    const valueHex = document.createElement('span');
+                    valueHex.className = 'block text-3xl font-bold text-green-300';
+                    valueHex.textContent = `${toHex(value)}`; // e.g., 0x0F
+
+                    const valueDec = document.createElement('span');
+                    valueDec.className = 'block text-xl text-green-200';
+                    valueDec.textContent = `(Decimal: ${value})`; // e.g., (Decimal: 15)
+                    
+                    resultContainer.appendChild(title);
+                    resultContainer.appendChild(valueHex);
+                    resultContainer.appendChild(valueDec);
+                    outputDisplay.appendChild(resultContainer);
+                }
+                // Do not log non-result writes, to keep the output clean.
+            }
+
+            // --- Simulation Logic (State Machine) ---
+            async function nextStep() {
+                if (halted) return;
+                nextStepBtn.disabled = true;
+                
+                const readReg = (regEl) => regEl.textContent === '?' ? 0 : parseInt(regEl.textContent, 16);
+
+                const readMemory = addr => memory.find(m => m.address === addr)?.data;
+                const writeMemory = (addr, data) => { const memLoc = memory.find(m => m.address === addr); if(memLoc) memLoc.data = data; getEl(`mem-${addr}`).children[1].textContent = toHex(data); updateOutput(addr, data); }
+                const getElByReg = reg => reg === 'A' ? regA : regB;
+                const getMemEl = addr => getEl(`mem-${addr}`);
+                const isTwoOperandAluOp = instr => [opcodes.ADD_AB, opcodes.SUB_AB, opcodes.AND_AB, opcodes.OR_AB].includes(instr);
+                // REMOVED isOneOperandAluOp
+
+                const shortPause = async () => {
+                    if (isRunningAll) await sleep(simulationSpeed); // Use global simulationSpeed
+                }
+
+                switch (currentState) {
+                    case 0: updateExplanation('FETCH', `PC (Step Counter) value ${toHex(pcValue)} is copied to MAR (Address Helper).`); highlight(pc.parentElement); await movePacket(pc, mar, pcValue); mar.textContent = toHex(pcValue); highlight(mar.parentElement); break;
+                    case 1: updateExplanation('FETCH', `Asking Memory for instruction at address ${toHex(pcValue)}.`); highlight(getMemEl(pcValue)); await shortPause(); break;
+                    case 2: const instr = readMemory(pcValue); updateExplanation('FETCH', `Memory found instruction ${toHex(instr)} and sent it to MDR (Data Helper).`); await movePacket(getMemEl(pcValue), mdr, instr); mdr.textContent = toHex(instr); highlight(mdr.parentElement); break;
+                    case 3: const i = readReg(mdr); updateExplanation('FETCH', 'Moving instruction to IR. Incrementing PC (Step Counter).'); await movePacket(mdr, ir, i); ir.textContent = toHex(i); pcValue++; pc.textContent = toHex(pcValue); highlight(ir.parentElement); break;
+                    // UPDATED: Removed check for isOneOperandAluOp
+                    case 4: currentInstruction = readReg(ir); updateExplanation('DECODE', `Control Unit (The Boss) is reading instruction ${toHex(currentInstruction)}.`); highlight(cuEl); await shortPause(); if (currentInstruction === opcodes.LOAD_A || currentInstruction === opcodes.LOAD_B || currentInstruction === opcodes.STORE_A) currentState = 10; else if (isTwoOperandAluOp(currentInstruction)) currentState = 20; else if (currentInstruction === opcodes.HALT) currentState = 30; else currentState = -1; break;
+                    case 11: updateExplanation('EXECUTE', 'Instruction needs an address. Getting it from PC (Step Counter).'); highlight(pc.parentElement); await movePacket(pc, mar, pcValue); mar.textContent = toHex(pcValue); highlight(mar.parentElement); break;
+                    case 12: updateExplanation('EXECUTE', `Asking Memory for the data address at ${toHex(pcValue)}.`); highlight(getMemEl(pcValue)); await shortPause(); break;
+                    case 13: const a = readMemory(pcValue); updateExplanation('EXECUTE', `Memory found the data address: ${toHex(a)}. Moving to next step.`); await movePacket(getMemEl(pcValue), mdr, a); mdr.textContent = toHex(a); pcValue++; pc.textContent = toHex(pcValue); highlight(mdr.parentElement); break;
+                    case 14: if(currentInstruction === opcodes.STORE_A){ currentState = 40; updateExplanation('EXECUTE', 'We know *where* to save. Now, get the data *to* save.'); } else { const d = readReg(mdr); await movePacket(mdr, mar, d); mar.textContent = toHex(d); highlight(mar.parentElement); updateExplanation('EXECUTE', `Asking Memory for the number at address ${toHex(d)}.`); } break;
+                    case 15: updateExplanation('EXECUTE', `Finding the number in Memory at ${mar.textContent}.`); highlight(getMemEl(readReg(mar))); await shortPause(); break;
+                    case 16: const d = readMemory(readReg(mar)); updateExplanation('EXECUTE', `Memory found the number: ${toHex(d)}.`); await movePacket(getMemEl(readReg(mar)), mdr, d); mdr.textContent = toHex(d); highlight(mdr.parentElement); break;
+                    case 17: const r = currentInstruction === opcodes.LOAD_A ? 'A' : 'B', f = readReg(mdr); updateExplanation('EXECUTE', `Moving the number ${toHex(f)} into Register ${r} (Box ${r}).`); await movePacket(mdr, getElByReg(r), f); getElByReg(r).textContent = toHex(f); highlight(getElByReg(r).parentElement); currentState = -1; break;
+                    case 21: updateExplanation('EXECUTE', `Sending number from Register A (${regA.textContent}) to the ALU (Calculator).`); highlight(regA.parentElement); await movePacket(regA, aluEl, readReg(regA)); highlight(aluEl, 'alu'); break;
+                    case 22: updateExplanation('EXECUTE', `Sending number from Register B (${regB.textContent}) to the ALU (Calculator).`); highlight(regB.parentElement); await movePacket(regB, aluEl, readReg(regB)); highlight(aluEl, 'alu'); break;
+                    case 23: const vA = readReg(regA), vB = readReg(regB); let res, op; switch(currentInstruction){ case opcodes.ADD_AB: res = (vA + vB) & 0xFF; op="add"; break; case opcodes.SUB_AB: res = (vA - vB) & 0xFF; op="subtract"; break; case opcodes.AND_AB: res = (vA & vB) & 0xFF; op="AND"; break; case opcodes.OR_AB: res = (vA | vB) & 0xFF; op="OR"; break; } updateExplanation('EXECUTE', `ALU (Calculator) finished! The result is ${toHex(res)}. Sending it to Register A.`); await movePacket(aluEl, regA, res); regA.textContent = toHex(res); highlight(regA.parentElement); currentState = -1; break;
+                    case 31: updateExplanation('HALT', 'Program finished! Click "Back to Home" to run another.'); highlight(cuEl); halted = true; isRunningAll = false; isPaused = false; nextStepBtn.classList.add('hidden'); resetBtn.classList.remove('hidden'); runAllBtn.classList.add('hidden'); speedControl.disabled = false; backHomeBtn.classList.remove('hidden'); break;
+                    case 41: const ds = readReg(regA); updateExplanation('EXECUTE', `Getting the result (${toHex(ds)}) from Register A to save it.`); highlight(regA.parentElement); await movePacket(regA, mdr, ds); mdr.textContent = toHex(ds); highlight(mdr.parentElement); break;
+                    case 42: const sa = readMemory(pcValue - 1); updateExplanation('EXECUTE', `Telling Memory we want to save at address ${toHex(sa)}.`); mar.textContent = toHex(sa); highlight(mar.parentElement); break;
+                    case 43: const fa = readReg(mar), fsd = readReg(mdr); updateExplanation('EXECUTE', `Saving the result ${toHex(fsd)} to Memory at ${toHex(fa)}.`); await shortPause(); writeMemory(fa, fsd); highlight(getMemEl(fa)); currentState = -1; break;
+                    // REMOVED case 51
+                }
+                currentState++;
+                if (!halted && !isRunningAll) {
+                    nextStepBtn.disabled = false;
+                }
+            }
+
+            // New async function for the loop
+            async function runAllLoop() {
+                // Loop while running, not paused, and not halted
+                while (isRunningAll && !isPaused && !halted) {
+                    await nextStep();
+                }
+            }
+
+            // UPDATED: runAllBtn listener to support Pause/Resume
+            runAllBtn.addEventListener('click', () => {
+                if (!isRunningAll) {
+                    // Start running
+                    isRunningAll = true;
+                    isPaused = false;
+                    simulationSpeed = parseInt(speedControl.value);
+                    nextStepBtn.disabled = true;
+                    resetBtn.disabled = true;
+                    speedControl.disabled = true;
+                    runAllBtn.textContent = 'Pause';
+                    runAllLoop(); // Start the loop
+                } else {
+                    // Already running, so toggle pause
+                    if (isPaused) {
+                        // Resume
+                        isPaused = false;
+                        runAllBtn.textContent = 'Pause';
+                        runAllLoop(); // Continue the loop
+                    } else {
+                        // Pause
+                        isPaused = true;
+                        runAllBtn.textContent = 'Resume';
+                    }
+                }
+            });
+            
+            // --- Modal Logic ---
+            // UPDATED: Added resultAddrs parameter
+            function showInputModal(program, title, showB, valALoc, valBLoc, resultAddrs) {
+                programToRun = program;
+                modalTitle.textContent = `Set Values for ${title}`;
+                
+                // UPDATED: Store result addresses
+                // **FIXED THE BUG HERE**
+                memoryLocations = { a: valALoc, b: valBLoc, results: resultAddrs || [] };
+
+                inputA.value = '';
+                inputB.value = '';
+
+                if (showB) {
+                    inputBContainer.classList.remove('hidden');
+                    inputA.placeholder = "e.g., 25";
+                    inputB.placeholder = "e.g., 10";
+                } else {
+                    inputBContainer.classList.add('hidden');
+                    inputA.placeholder = "e.g., 85";
+                }
+                inputModal.classList.remove('hidden');
+            }
+
+            cancelModalBtn.addEventListener('click', () => {
+                inputModal.classList.add('hidden');
+                programToRun = null;
+            });
+
+            startCustomBtn.addEventListener('click', () => {
+                let valA = parseInt(inputA.value) || 0;
+                let valB = parseInt(inputB.value) || 0;
+
+                valA = Math.max(0, Math.min(255, valA));
+                valB = Math.max(0, Math.min(255, valB));
+
+                const customValues = { a: valA, b: valB };
+
+                initialize(programToRun, customValues);
+                
+                inputModal.classList.add('hidden');
+                showPage('simulation-page');
+            });
+
+            // --- Home Page Event Listeners ---
+            // UPDATED: Pass the result addresses for each program
+            getEl('start-prog1-btn').addEventListener('click', () => { showInputModal(program1Memory, 'Addition', true, 8, 9, [10]); });
+            getEl('start-prog2-btn').addEventListener('click', () => { showInputModal(program2Memory, 'Subtraction', true, 8, 9, [10]); });
+            getEl('start-prog3-btn').addEventListener('click', () => { showInputModal(program3Memory, 'Bitwise Logic', true, 13, 14, [15, 16]); });
+            // REMOVED listener for prog4
+            
+            // Other Listeners
+            // runAllBtn listener is now above
+            resetBtn.addEventListener('click', reset);
+            nextStepBtn.addEventListener('click', nextStep);
+            backHomeBtn.addEventListener('click', () => showPage('home-page'));
+            
+            showPage('home-page');
+        });
+    </script>
+</body>
+</html>
+
